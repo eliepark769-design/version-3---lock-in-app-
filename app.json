@@ -30,7 +30,8 @@
     "scheme": "lockinmeter",
     "backgroundColor": "#f4f2ee",
     "experiments": {
-      "typedRoutes": false
+      "typedRoutes": false,
+      "baseUrl": "/version-3---lock-in-app-"
     }
   }
 }

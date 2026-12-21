@@ -65,3 +65,11 @@ Everything lives in **`config/quiz.ts`**: questions, answer → point mappings, 
 npx tsc --noEmit   # typecheck
 npx expo lint      # lint
 ```
+
+## Web link (GitHub Pages)
+
+Every push to `main` rebuilds the web version and publishes it to the `gh-pages` branch.
+Open it at https://eliepark769-design.github.io/version-3---lock-in-app-/
+
+One-time setup: in the repo's **Settings → Pages**, set **Source** to "Deploy from a branch", branch `gh-pages`, folder `/ (root)`.
+The web version has no haptics, and sharing or saving images may not work in every browser.
