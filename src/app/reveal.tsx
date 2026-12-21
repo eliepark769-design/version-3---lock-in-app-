@@ -11,7 +11,7 @@ import { TIERS } from '../../config/quiz';
 import { MuteButton } from '../components/report';
 import { RevealSequence } from '../components/RevealSequence';
 import { Label, Scanlines, Screen, TerminalButton } from '../components/ui';
-import { demoResult, formatAnswer, SCORED_QUESTIONS, titleCase, type Result } from '../lib/scoring';
+import { demoResult, formatAnswer, SCORED_STATS, titleCase, type Result } from '../lib/scoring';
 import { useClickSound } from '../lib/sound';
 import { useQuiz } from '../lib/store';
 import { space } from '../theme';
@@ -21,7 +21,7 @@ const DEMO_SCORES = TIERS.map((t) => Math.round((t.min + t.max) / 2) + 3);
 
 export default function Reveal() {
   const params = useLocalSearchParams<{ demo?: string }>();
-  const { result: real, answers } = useQuiz();
+  const { result: real, answers, units } = useQuiz();
   const demo = params.demo === '1' || !real;
   const sound = useClickSound();
 
@@ -32,12 +32,12 @@ export default function Reveal() {
   const result: Result = useMemo(() => (demo ? demoResult(demoScore) : real!), [demo, demoScore, real]);
 
   const streamLines = useMemo(() => {
-    const answered = SCORED_QUESTIONS.filter((q) => answers[q.id] !== undefined);
-    const lines = answered.map((q) => `${q.fileLabel.toLowerCase()} = ${formatAnswer(q, answers[q.id])}`);
+    const answered = SCORED_STATS.filter((q) => answers[q.id] !== undefined);
+    const lines = answered.map((q) => `${q.fileLabel.toLowerCase()} = ${formatAnswer(q, answers[q.id], units, answers)}`);
     return lines.length
       ? lines
-      : ['sleep = 7.5 h', 'exercise = 4 d/wk', 'focus = 3 h', 'deep work = 6 /wk', 'social = 1.5 h', 'reflection = 3 d/wk', 'deadlines = usually', 'phone setup = face down'];
-  }, [answers]);
+      : ['screen time = 4.2 h', 'pickups = 96 /day', 'bench = 185 lb · 1.12×BW', 'squat = 245 lb', 'steps = 8400 steps', 'sleep = 7.5 h', 'gpa = 3.6 / 4.0', 'deep work = 3 h', 'stillness = 10 min'];
+  }, [answers, units]);
 
   const replay = (score: number) => {
     setDemoScore(score);

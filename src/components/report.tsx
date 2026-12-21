@@ -1,14 +1,14 @@
 /** Report pieces: RadarChart, SubjectFile, ShareCard, MuteButton, BigbackBadge. */
 import { forwardRef, useState, type ComponentRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
-import { LOCK_TYPES, TYPE_ORDER, type Question, type TypeId } from '../../config/quiz';
+import { LOCK_TYPES, TYPE_ORDER, type Stat, type TypeId, type Units } from '../../config/quiz';
 import { formatAnswer, tierFor, titleCase, type Answers, type Result } from '../lib/scoring';
 import { colors, fonts, space, surfaceColors, type Surface } from '../theme';
 import { DataRow, Label, Meter } from './ui';
 
 // ---------------------------------------------------------------------------
-// RadarChart: four axes (physical, health, academic, spiritual)
+// RadarChart: four axes (physical, academic, screen, spiritual)
 // ---------------------------------------------------------------------------
 export function RadarChart({ scores, size = 340 }: { scores: Record<TypeId, number>; size?: number }) {
   const c = size / 2;
@@ -55,9 +55,9 @@ export function RadarChart({ scores, size = 340 }: { scores: Record<TypeId, numb
 // ---------------------------------------------------------------------------
 // SubjectFile: collapsible live list of answers during the quiz
 // ---------------------------------------------------------------------------
-export function SubjectFile({ questions, answers }: { questions: Question[]; answers: Answers }) {
+export function SubjectFile({ stats, answers, units }: { stats: Stat[]; answers: Answers; units: Units }) {
   const [open, setOpen] = useState(false);
-  const answered = questions.filter((q) => answers[q.id] !== undefined);
+  const answered = stats.filter((q) => answers[q.id] !== undefined);
   return (
     <View style={{ borderWidth: StyleSheet.hairlineWidth, borderColor: colors.ink }}>
       <Pressable
@@ -65,19 +65,19 @@ export function SubjectFile({ questions, answers }: { questions: Question[]; ans
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`Subject file, ${answered.length} entries`}
-        accessibilityHint={open ? 'Collapses the list of your answers' : 'Shows your answers so far'}
+        accessibilityHint={open ? 'Collapses the list of your stats' : 'Shows your stats so far'}
         style={{ minHeight: 44, paddingHorizontal: space.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
       >
         <Label>{`SUBJECT FILE // ${answered.length} ${answered.length === 1 ? 'ENTRY' : 'ENTRIES'}`}</Label>
         <Label>{open ? 'hide' : 'show'}</Label>
       </Pressable>
       {open ? (
-        <View style={{ paddingHorizontal: space.md, paddingBottom: space.md, gap: 4 }}>
+        <ScrollView style={{ maxHeight: 200 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.md, gap: 4 }}>
           {answered.length === 0 ? <Label>not.found</Label> : null}
           {answered.map((q) => (
-            <DataRow key={q.id} label={q.fileLabel} value={formatAnswer(q, answers[q.id])} />
+            <DataRow key={q.id} label={q.fileLabel} value={formatAnswer(q, answers[q.id], units, answers)} />
           ))}
-        </View>
+        </ScrollView>
       ) : null}
     </View>
   );

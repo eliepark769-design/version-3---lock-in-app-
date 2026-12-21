@@ -1,6 +1,6 @@
 # LOCK-IN METER
 
-A quiz app for students: enter your stats, get a Lock-In Score (0–100), a tier and a dramatic padlock reveal.
+An app for students: log your real stats (screen time, lifts, GPA, sleep…), get a Lock-In Score (0–100), a tier and a dramatic padlock reveal.
 Built with Expo (React Native) + TypeScript + Expo Router, in the "minimal and mysterious" style.
 
 ## Run it on your phone (Expo Go)
@@ -35,15 +35,16 @@ On the start screen, tap **preview reveal** (shown only while developing). It pl
 | Screen | File |
 |---|---|
 | Boot ("How locked in are you?") | `src/app/index.tsx` |
-| Consent + optional demographics | `src/app/consent.tsx` |
-| Quiz (20 questions + 3 bonus bigback questions) | `src/app/quiz.tsx` |
+| Onboarding 1: consent + optional demographics | `src/app/consent.tsx` |
+| Onboarding 2: pick your arenas (they count 2×) | `src/app/arenas.tsx` |
+| Onboarding 3: stat sheets (physical, academic/career, screen/social, mind) + bigback bonus | `src/app/quiz.tsx` |
 | Padlock reveal | `src/app/reveal.tsx`, `src/components/RevealSequence.tsx` |
 | Classification report + sharing + past scans | `src/app/results.tsx` |
 | How we score | `src/app/how.tsx` |
 
-## Change the quiz
+## Change the stats
 
-Everything lives in **`config/quiz.ts`**: questions, answer → point mappings, type weights, tiers and their one-liners, tips, bigback labels and the consent-screen demographics. The screens read from it, and "How we score" is generated from it.
+Everything lives in **`config/quiz.ts`**: each stat, where to find it, its point bands (men's and women's for lifts and run times), arena weights, tiers and their one-liners, tips, bigback labels and the consent-screen demographics. The screens read from it, and "How we score" is generated from it.
 
 ## Design system
 
@@ -73,3 +74,8 @@ Open it at https://eliepark769-design.github.io/version-3---lock-in-app-/
 
 One-time setup: in the repo's **Settings → Pages**, set **Source** to "Deploy from a branch", branch `gh-pages`, folder `/ (root)`.
 The web version has no haptics, and sharing or saving images may not work in every browser.
+
+## Screen time
+
+Screen time is typed in from Settings → Screen Time (iPhone) or Digital Wellbeing (Android).
+Reading it automatically isn't possible in Expo Go: on iPhone, Apple's Screen Time API only lets an app show usage inside its own locked view, never read the numbers; on Android it needs a custom native module and a development build.

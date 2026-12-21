@@ -1,37 +1,45 @@
-/** C. Quiz: one question per screen. Swipe left / right or tap to move. */
+/**
+ * Onboarding step 3: stat sheets. One sheet per arena (physical, academic,
+ * screen, mind), then an optional bigback bonus sheet. Real numbers, not
+ * opinions. Swipe left / right or use the buttons to move between sheets.
+ */
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
-import { LOCK_TYPES, type Question } from '../../config/quiz';
-import { ChoiceList, ScaleInput, Slider, Stepper, ValueReadout } from '../components/inputs';
+import { LOCK_TYPES, TYPE_ORDER, type TypeId, type Units } from '../../config/quiz';
+import { StatRow } from '../components/inputs';
 import { SubjectFile } from '../components/report';
 import { Label, Screen, TerminalButton } from '../components/ui';
+import { haptic } from '../lib/haptics';
 import { addToHistory } from '../lib/history';
-import { BONUS_QUESTIONS, computeResult, defaultValue, SCORED_QUESTIONS } from '../lib/scoring';
+import { computeResult, defaultValue, statsFor } from '../lib/scoring';
 import { useQuiz } from '../lib/store';
 import { colors, fonts, space } from '../theme';
 
-const ALL: Question[] = [...SCORED_QUESTIONS, ...BONUS_QUESTIONS];
+type Sheet = TypeId | 'bigback';
+const SHEETS: Sheet[] = [...TYPE_ORDER, 'bigback'];
+const ALL_STATS = SHEETS.flatMap((s) => statsFor(s));
 
 export default function Quiz() {
-  const { answers, setAnswer, setResult } = useQuiz();
+  const { answers, setAnswer, setResult, focus, units, setUnits } = useQuiz();
   const [index, setIndex] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
-  const q = ALL[index];
-  const isBonus = q.type === 'bigback';
-  const value = answers[q.id] ?? defaultValue(q);
-  const canNext = value !== undefined;
+  const sheet = SHEETS[index];
+  const isBonus = sheet === 'bigback';
+  const stats = statsFor(sheet);
+  const missing = stats.filter((s) => s.required && answers[s.id] === undefined && defaultValue(s) === undefined);
+  const canNext = missing.length === 0;
 
   const finish = async (withBonus: boolean) => {
-    const finalAnswers = { ...answers };
-    // sliders, steppers and scales count their default if left untouched
-    for (const question of SCORED_QUESTIONS) {
-      if (finalAnswers[question.id] === undefined && defaultValue(question) !== undefined) finalAnswers[question.id] = defaultValue(question)!;
+    const final = { ...answers };
+    // steppers count their starting value if left untouched
+    for (const s of ALL_STATS) {
+      if (final[s.id] === undefined && defaultValue(s) !== undefined) final[s.id] = defaultValue(s)!;
     }
-    if (!withBonus) for (const b of BONUS_QUESTIONS) delete finalAnswers[b.id];
-    const result = computeResult(finalAnswers);
+    if (!withBonus) for (const s of statsFor('bigback')) delete final[s.id];
+    const result = computeResult(final, focus, units);
     setResult(result);
     await addToHistory(result);
     router.replace('/reveal');
@@ -39,8 +47,9 @@ export default function Quiz() {
 
   const next = () => {
     if (!canNext) return;
-    if (answers[q.id] === undefined && value !== undefined) setAnswer(q.id, value);
-    if (index === ALL.length - 1) return void finish(true);
+    // save the starting value of steppers on this sheet so the subject file shows them
+    for (const s of stats) if (answers[s.id] === undefined && defaultValue(s) !== undefined) setAnswer(s.id, defaultValue(s));
+    if (index === SHEETS.length - 1) return void finish(true);
     setDir(1);
     setIndex((i) => i + 1);
   };
@@ -50,7 +59,7 @@ export default function Quiz() {
     setIndex((i) => i - 1);
   };
 
-  // swipe left = next, swipe right = back (inputs keep their own touches)
+  // swipe left = next, swipe right = back
   const nav = useRef({ next, back });
   useEffect(() => {
     nav.current = { next, back };
@@ -69,84 +78,107 @@ export default function Quiz() {
     [],
   );
 
-  const scoredCount = SCORED_QUESTIONS.length;
-  const progress = isBonus ? 1 : (index + 1) / scoredCount;
-  const counter = isBonus
-    ? `BONUS ${index - scoredCount + 1}/${BONUS_QUESTIONS.length}`
-    : `${String(index + 1).padStart(2, '0')} / ${scoredCount}`;
-  const typeLabel = isBonus ? 'bigback · not scored' : LOCK_TYPES[q.type as keyof typeof LOCK_TYPES].label.toLowerCase();
+  const progress = (index + 1) / SHEETS.length;
+  const counter = isBonus ? 'BONUS SHEET' : `SHEET ${index + 1} / ${TYPE_ORDER.length}`;
+  const right = isBonus ? 'not scored' : focus.includes(sheet) ? 'your arena · 2×' : 'step 3 of 3';
   const entering = (dir === 1 ? FadeInRight : FadeInLeft).duration(220);
+  const title = isBonus ? 'Bigback stats' : LOCK_TYPES[sheet].sheet;
 
   return (
     <Screen>
       <StatusBar style="dark" />
-      <View style={{ flex: 1 }} {...swipe.panHandlers}>
-        <View style={{ paddingHorizontal: space.xl, paddingTop: space.md }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Label>{counter}</Label>
-            <Label>{typeLabel}</Label>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={{ flex: 1 }} {...swipe.panHandlers}>
+          <View style={{ paddingHorizontal: space.xl, paddingTop: space.md }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Label>{counter}</Label>
+              <Label>{right}</Label>
+            </View>
+            <View
+              style={{ marginTop: space.md, height: 2, justifyContent: 'center' }}
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
+            >
+              <View style={{ height: 1, backgroundColor: colors.line }} />
+              <View style={{ position: 'absolute', left: 0, height: 1, width: `${progress * 100}%`, backgroundColor: colors.ink }} />
+            </View>
           </View>
-          <View
-            style={{ marginTop: space.md, height: 2, justifyContent: 'center' }}
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
-          >
-            <View style={{ height: 1, backgroundColor: colors.line }} />
-            <View style={{ position: 'absolute', left: 0, height: 1, width: `${progress * 100}%`, backgroundColor: colors.ink }} />
-          </View>
-        </View>
 
-        <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingTop: space.xxl }} keyboardShouldPersistTaps="handled">
-          <Animated.View key={q.id} entering={entering} style={{ gap: space.xl }}>
-            {isBonus && index === scoredCount ? (
-              <Text style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, color: colors.inkSoft }}>
-                Bonus round: three quick food questions for your bigback level. Just for fun. It never changes your score.
+          <ScrollView
+            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.xl }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
+            <Animated.View key={sheet} entering={entering}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: space.md }}>
+                <Text style={{ flexShrink: 1, fontFamily: fonts.serifItalic, fontSize: 40, lineHeight: 44, color: colors.ink }} accessibilityRole="header">
+                  {title}
+                </Text>
+                {sheet === 'physical' ? <UnitToggle units={units} onChange={setUnits} /> : null}
+              </View>
+              <Text style={{ marginTop: space.sm, marginBottom: space.md, fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, color: colors.inkSoft }}>
+                {isBonus
+                  ? 'Bonus round for your bigback level. Just for fun: it never changes your score.'
+                  : `${LOCK_TYPES[sheet].blurb} Real numbers only. Blank optional stats are skipped, not counted as zero.`}
+              </Text>
+              {stats.map((s) => (
+                <StatRow
+                  key={s.id}
+                  stat={s}
+                  units={units}
+                  value={answers[s.id] ?? defaultValue(s)}
+                  onChange={(v) => setAnswer(s.id, v)}
+                />
+              ))}
+            </Animated.View>
+          </ScrollView>
+
+          <View style={{ paddingHorizontal: space.xl, paddingBottom: space.md, paddingTop: space.sm, gap: space.md }}>
+            {!canNext ? (
+              <Text style={{ fontFamily: fonts.mono, fontSize: 11, color: colors.muted }} accessibilityLiveRegion="polite">
+                {`Still needed: ${missing.map((s) => s.label.toLowerCase()).join(', ')}`}
               </Text>
             ) : null}
-            <View>
-              <Text style={{ fontFamily: fonts.serifItalic, fontSize: 36, lineHeight: 40, color: colors.ink }} accessibilityRole="header">
-                {q.prompt}
-              </Text>
-              {q.hint ? <Text style={{ marginTop: space.sm, fontFamily: fonts.mono, fontSize: 12, color: colors.muted }}>{q.hint}</Text> : null}
+            <SubjectFile stats={ALL_STATS} answers={answers} units={units} />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <TerminalButton variant="ghost" label="back" onPress={back} />
+              {isBonus ? <TerminalButton variant="ghost" label="skip bonus" onPress={() => void finish(false)} /> : null}
+              <TerminalButton
+                label={isBonus ? 'Reveal →' : index === TYPE_ORDER.length - 1 ? 'Bonus →' : 'Next sheet →'}
+                onPress={next}
+                disabled={!canNext}
+                accessibilityHint={canNext ? undefined : 'Fill in the required stats first'}
+              />
             </View>
-            <QuestionInput q={q} value={value} onChange={(v) => setAnswer(q.id, v)} />
-          </Animated.View>
-        </ScrollView>
-
-        <View style={{ paddingHorizontal: space.xl, paddingBottom: space.md, gap: space.md }}>
-          <SubjectFile questions={ALL} answers={answers} />
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <TerminalButton variant="ghost" label="back" onPress={back} />
-            {isBonus ? <TerminalButton variant="ghost" label="skip bonus" onPress={() => void finish(false)} /> : null}
-            <TerminalButton
-              label={index === ALL.length - 1 ? 'Reveal →' : 'Continue →'}
-              onPress={next}
-              disabled={!canNext}
-              accessibilityHint={canNext ? undefined : 'Pick an answer first'}
-            />
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Screen>
   );
 }
 
-function QuestionInput({ q, value, onChange }: { q: Question; value: number | undefined; onChange: (v: number) => void }) {
-  const input = q.input;
-  switch (input.kind) {
-    case 'slider':
-      return (
-        <View style={{ gap: space.lg }}>
-          <ValueReadout value={value ?? input.default} unit={input.unit} maxLabel={input.maxLabel} max={input.max} />
-          <Slider {...input} value={value ?? input.default} onChange={onChange} label={q.prompt} />
-        </View>
-      );
-    case 'stepper':
-      return <Stepper {...input} value={value ?? input.default} onChange={onChange} label={q.prompt} />;
-    case 'scale':
-      return <ScaleInput value={value ?? input.default} onChange={onChange} lowLabel={input.lowLabel} highLabel={input.highLabel} />;
-    case 'choice':
-      return <ChoiceList options={input.options} value={value} onChange={onChange} />;
-  }
+function UnitToggle({ units, onChange }: { units: Units; onChange: (u: Units) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: colors.ink, marginBottom: 6 }} accessibilityRole="radiogroup" accessibilityLabel="Units">
+      {(['imperial', 'metric'] as const).map((u) => {
+        const on = units === u;
+        return (
+          <Pressable
+            key={u}
+            onPress={() => {
+              haptic.tick();
+              onChange(u);
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={u === 'imperial' ? 'Pounds and feet' : 'Kilograms and centimetres'}
+            style={{ paddingHorizontal: 10, paddingVertical: 6, backgroundColor: on ? colors.ink : 'transparent' }}
+          >
+            <Text style={{ fontFamily: fonts.mono, fontSize: 11, color: on ? colors.paper : colors.ink }}>{u === 'imperial' ? 'lb·ft' : 'kg·cm'}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }

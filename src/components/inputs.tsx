@@ -1,139 +1,225 @@
 /**
- * Quiz inputs: Slider, Stepper, ScaleInput, ChoiceList.
- * Every value change gives a light haptic tick, and each input works with
- * screen readers (adjustable / radio roles).
+ * Stat sheet inputs: typed numbers, height, chips and compact steppers.
+ * Each stat is one row: label + where-to-find-it hint on the left, the value
+ * on the right. Blank optional stats count as skipped.
  */
-import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import type { ChoiceOption } from '../../config/quiz';
+import { useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { ChoiceOption, Stat, Units } from '../../config/quiz';
 import { haptic } from '../lib/haptics';
+import { formatTime, unitLabel } from '../lib/scoring';
 import { colors, fonts, space } from '../theme';
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-const snap = (v: number, step: number, min: number) => Math.round((v - min) / step) * step + min;
-const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+
+/** "7:30" → 7.5 minutes; "7.5" → 7.5. NaN when it can't be read. */
+export function parseEntry(text: string, time?: boolean): number {
+  const t = text.trim().replace(',', '.');
+  if (!t) return NaN;
+  if (time && t.includes(':')) {
+    const [m, s] = t.split(':');
+    const mm = Number(m);
+    const ss = Number(s || 0);
+    if (!Number.isFinite(mm) || !Number.isFinite(ss) || ss >= 60) return NaN;
+    return mm + ss / 60;
+  }
+  return Number(t);
+}
 
 // ---------------------------------------------------------------------------
-// Big value readout shared by slider and stepper
+// One stat row
 // ---------------------------------------------------------------------------
-export function ValueReadout({ value, unit, maxLabel, max }: { value: number; unit: string; maxLabel?: string; max: number }) {
-  const text = maxLabel && value >= max ? maxLabel : fmt(value);
+export function StatRow({
+  stat,
+  value,
+  units,
+  onChange,
+}: {
+  stat: Stat;
+  value: number | undefined;
+  units: Units;
+  onChange: (v: number | undefined) => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const input = stat.input;
+  const stacked = input.kind === 'choice' || input.kind === 'height';
+
+  let control: ReactNode = null;
+  switch (input.kind) {
+    case 'number':
+      control = (
+        <NumberField
+          // remount when units flip so the converted value shows
+          key={units}
+          stat={stat}
+          value={value}
+          unit={unitLabel(stat, units)}
+          onChange={onChange}
+          onError={setError}
+        />
+      );
+      break;
+    case 'stepper':
+      control = <MiniStepper {...input} value={value ?? input.default} onChange={onChange} label={stat.label} />;
+      break;
+    case 'choice':
+      control = <Chips options={input.options} value={value} onChange={onChange} label={stat.label} />;
+      break;
+    case 'height':
+      control = <HeightField key={units} value={value} units={units} onChange={onChange} />;
+      break;
+  }
+
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Text style={{ fontFamily: fonts.serif, fontSize: 88, lineHeight: 92, color: colors.ink, fontVariant: ['tabular-nums'] }}>{text}</Text>
-      <Text style={{ fontFamily: fonts.serifItalic, fontSize: 26, color: colors.ink }}>{unit}</Text>
+    <View style={styles.row}>
+      <View style={{ flexDirection: stacked ? 'column' : 'row', alignItems: stacked ? 'stretch' : 'center', gap: stacked ? space.sm : space.md }}>
+        <View style={{ flex: stacked ? undefined : 1, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <Text style={styles.label}>{stat.label.toUpperCase()}</Text>
+            <Text style={styles.tag}>{stat.required ? 'required' : stat.scored === false ? 'not scored' : 'optional'}</Text>
+          </View>
+          {stat.where ? <Text style={styles.where}>{stat.where}</Text> : null}
+        </View>
+        {control}
+      </View>
+      {error ? (
+        <Text style={[styles.where, { color: colors.ember, marginTop: 4 }]} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Slider (thin line + ink dot), drag or tap anywhere on the track
+// Typed number
 // ---------------------------------------------------------------------------
-export function Slider({
-  min,
-  max,
-  step,
+function NumberField({
+  stat,
   value,
-  onChange,
-  label,
   unit,
-  maxLabel,
+  onChange,
+  onError,
 }: {
-  min: number;
-  max: number;
-  step: number;
-  value: number;
-  onChange: (v: number) => void;
-  label: string;
+  stat: Stat;
+  value: number | undefined;
   unit: string;
-  maxLabel?: string;
+  onChange: (v: number | undefined) => void;
+  onError: (e: string | null) => void;
 }) {
-  const track = useRef<ComponentRef<typeof View>>(null);
-  const geo = useRef({ x: 0, w: 1 });
-  const last = useRef(value);
-  const cb = useRef(onChange);
-  useEffect(() => {
-    last.current = value;
-    cb.current = onChange;
-  });
+  const input = stat.input as Extract<Stat['input'], { kind: 'number' }>;
+  const initial = value === undefined ? '' : input.time ? formatTime(value) : String(value);
+  const [text, setText] = useState(initial);
 
-  const responder = useMemo(() => {
-    const setFromPageX = (pageX: number) => {
-    const ratio = clamp((pageX - geo.current.x) / geo.current.w, 0, 1);
-    const v = clamp(snap(min + ratio * (max - min), step, min), min, max);
-    const rounded = Math.round(v * 100) / 100;
-    if (rounded !== last.current) {
-      last.current = rounded;
-      haptic.tick();
-      cb.current(rounded);
+  const commit = (t: string) => {
+    setText(t);
+    if (!t.trim()) {
+      onError(null);
+      return onChange(undefined);
     }
-    };
-    // refs are only read inside the touch handlers, never during render
-    // eslint-disable-next-line react-hooks/refs
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        const pageX = e.nativeEvent.pageX;
-        track.current?.measureInWindow((x, _y, w) => {
-          geo.current = { x, w: Math.max(w, 1) };
-          setFromPageX(pageX);
-        });
-      },
-      onPanResponderMove: (_e, g) => setFromPageX(g.moveX),
-    });
-  }, [min, max, step]);
-
-  const ratio = (value - min) / (max - min);
-  const stepBy = (dir: 1 | -1) => {
-    const v = clamp(Math.round((value + dir * step) * 100) / 100, min, max);
-    if (v !== value) {
-      haptic.tick();
-      onChange(v);
+    const v = parseEntry(t, input.time);
+    if (!Number.isFinite(v)) {
+      onError(input.time ? 'Use minutes:seconds, like 8:30.' : 'Numbers only.');
+      return onChange(undefined);
     }
+    if (v < input.min || v > input.max) {
+      onError(`Between ${input.min} and ${input.max}${unit ? ` ${unit}` : ''}.`);
+      return onChange(undefined);
+    }
+    onError(null);
+    onChange(input.decimals || input.time ? v : Math.round(v));
   };
 
   return (
-    <View>
-      <View
-        ref={track}
-        onLayout={(e: LayoutChangeEvent) => (geo.current.w = e.nativeEvent.layout.width)}
-        {...responder.panHandlers}
-        style={{ height: 48, justifyContent: 'center' }}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={label}
-        accessibilityValue={{ min, max, now: value, text: `${maxLabel && value >= max ? maxLabel : fmt(value)} ${unit}` }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={(e) => stepBy(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
-      >
-        <View style={{ height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.ink }} />
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: `${ratio * 100}%`,
-            marginLeft: -11,
-            width: 22,
-            height: 22,
-            borderRadius: 11,
-            backgroundColor: colors.ink,
-          }}
-        />
-      </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={styles.tick}>{fmt(min)}</Text>
-        <Text style={styles.tick}>{maxLabel ?? fmt(max)}</Text>
-      </View>
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+      <TextInput
+        value={text}
+        onChangeText={commit}
+        placeholder={input.placeholder ?? '—'}
+        placeholderTextColor={colors.line}
+        keyboardType={input.time ? 'numbers-and-punctuation' : input.decimals ? 'decimal-pad' : 'number-pad'}
+        returnKeyType="done"
+        maxLength={7}
+        accessibilityLabel={`${stat.label}${unit ? `, in ${unit}` : ''}`}
+        style={styles.field}
+      />
+      {unit ? <Text style={styles.unit}>{unit}</Text> : null}
     </View>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Stepper: − value +
+// Height: ft + in, or cm
 // ---------------------------------------------------------------------------
-export function Stepper({
+function HeightField({ value, units, onChange }: { value: number | undefined; units: Units; onChange: (v: number | undefined) => void }) {
+  const [ft, setFt] = useState(value !== undefined && units === 'imperial' ? String(Math.floor(value / 12)) : '');
+  const [inch, setInch] = useState(value !== undefined && units === 'imperial' ? String(Math.round(value % 12)) : '');
+  const [cm, setCm] = useState(value !== undefined && units === 'metric' ? String(Math.round(value)) : '');
+
+  if (units === 'metric') {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+        <TextInput
+          value={cm}
+          onChangeText={(t) => {
+            setCm(t);
+            const v = Number(t);
+            onChange(t.trim() && v >= 100 && v <= 250 ? v : undefined);
+          }}
+          placeholder="175"
+          placeholderTextColor={colors.line}
+          keyboardType="number-pad"
+          maxLength={3}
+          accessibilityLabel="Height in centimetres"
+          style={styles.field}
+        />
+        <Text style={styles.unit}>cm</Text>
+      </View>
+    );
+  }
+  const update = (f: string, i: string) => {
+    const fv = Number(f);
+    const iv = i.trim() ? Number(i) : 0;
+    onChange(f.trim() && fv >= 3 && fv <= 8 && iv >= 0 && iv < 12 ? fv * 12 + iv : undefined);
+  };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+      <TextInput
+        value={ft}
+        onChangeText={(t) => {
+          setFt(t);
+          update(t, inch);
+        }}
+        placeholder="5"
+        placeholderTextColor={colors.line}
+        keyboardType="number-pad"
+        maxLength={1}
+        accessibilityLabel="Height, feet"
+        style={[styles.field, { width: 48 }]}
+      />
+      <Text style={styles.unit}>ft</Text>
+      <TextInput
+        value={inch}
+        onChangeText={(t) => {
+          setInch(t);
+          update(ft, t);
+        }}
+        placeholder="9"
+        placeholderTextColor={colors.line}
+        keyboardType="number-pad"
+        maxLength={2}
+        accessibilityLabel="Height, inches"
+        style={[styles.field, { width: 56 }]}
+      />
+      <Text style={styles.unit}>in</Text>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Compact stepper: − value +
+// ---------------------------------------------------------------------------
+function MiniStepper({
   min,
   max,
   step,
@@ -159,18 +245,22 @@ export function Stepper({
       onChange(v);
     }
   };
+  const shown = maxLabel && value >= max ? maxLabel : String(value);
   return (
     <View
-      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={label}
-      accessibilityValue={{ min, max, now: value, text: `${maxLabel && value >= max ? maxLabel : value} ${unit}` }}
+      accessibilityValue={{ min, max, now: value, text: `${shown} ${unit}` }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(e) => change(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
     >
       <RoundButton symbol="−" onPress={() => change(-1)} disabled={value <= min} />
-      <ValueReadout value={value} unit={unit} maxLabel={maxLabel} max={max} />
+      <View style={{ minWidth: 44, alignItems: 'center' }}>
+        <Text style={{ fontFamily: fonts.serif, fontSize: 30, lineHeight: 34, color: colors.ink, fontVariant: ['tabular-nums'] }}>{shown}</Text>
+        <Text style={styles.unitSmall}>{unit}</Text>
+      </View>
       <RoundButton symbol="+" onPress={() => change(1)} disabled={value >= max} />
     </View>
   );
@@ -183,10 +273,11 @@ function RoundButton({ symbol, onPress, disabled }: { symbol: string; onPress: (
       disabled={disabled}
       importantForAccessibility="no"
       accessibilityElementsHidden
+      hitSlop={6}
       style={({ pressed }) => ({
-        width: 56,
-        height: 56,
-        borderRadius: 28,
+        width: 38,
+        height: 38,
+        borderRadius: 19,
         borderWidth: 1,
         borderColor: colors.ink,
         alignItems: 'center',
@@ -194,78 +285,27 @@ function RoundButton({ symbol, onPress, disabled }: { symbol: string; onPress: (
         opacity: disabled ? 0.25 : pressed ? 0.6 : 1,
       })}
     >
-      <Text style={{ fontFamily: fonts.serif, fontSize: 30, lineHeight: 34, color: colors.ink }}>{symbol}</Text>
+      <Text style={{ fontFamily: fonts.serif, fontSize: 22, lineHeight: 26, color: colors.ink }}>{symbol}</Text>
     </Pressable>
   );
 }
 
 // ---------------------------------------------------------------------------
-// ScaleInput: 1–5 circles with end labels
+// Chips: single choice; tap the selected chip again to clear it
 // ---------------------------------------------------------------------------
-export function ScaleInput({
-  value,
-  onChange,
-  lowLabel,
-  highLabel,
-}: {
-  value: number;
-  onChange: (v: number) => void;
-  lowLabel: string;
-  highLabel: string;
-}) {
-  return (
-    <View accessibilityRole="radiogroup">
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        {[1, 2, 3, 4, 5].map((n) => {
-          const on = n === value;
-          return (
-            <Pressable
-              key={n}
-              onPress={() => {
-                haptic.tick();
-                onChange(n);
-              }}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={`${n} of 5${n === 1 ? `, ${lowLabel}` : n === 5 ? `, ${highLabel}` : ''}`}
-              style={{
-                width: 54,
-                height: 54,
-                borderRadius: 27,
-                borderWidth: 1,
-                borderColor: colors.ink,
-                backgroundColor: on ? colors.ink : 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ fontFamily: fonts.serif, fontSize: 24, color: on ? colors.paper : colors.ink }}>{n}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={{ marginTop: space.md, flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={styles.tick}>{lowLabel}</Text>
-        <Text style={styles.tick}>{highLabel}</Text>
-      </View>
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ChoiceList: single choice, hairline-separated rows
-// ---------------------------------------------------------------------------
-export function ChoiceList({
+export function Chips({
   options,
   value,
   onChange,
+  label,
 }: {
   options: ChoiceOption[];
   value: number | undefined;
-  onChange: (index: number) => void;
+  onChange: (index: number | undefined) => void;
+  label: string;
 }) {
   return (
-    <View accessibilityRole="radiogroup" style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line }}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {options.map((o, i) => {
         const on = value === i;
         return (
@@ -273,37 +313,23 @@ export function ChoiceList({
             key={o.label}
             onPress={() => {
               haptic.tick();
-              onChange(i);
+              onChange(on ? undefined : i);
             }}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             accessibilityLabel={o.label}
             style={({ pressed }) => ({
-              minHeight: 56,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.md,
-              borderBottomWidth: StyleSheet.hairlineWidth,
-              borderBottomColor: colors.line,
+              minHeight: 40,
+              paddingHorizontal: 16,
+              borderRadius: 20,
+              borderWidth: 1,
+              borderColor: colors.ink,
+              backgroundColor: on ? colors.ink : 'transparent',
+              justifyContent: 'center',
               opacity: pressed ? 0.6 : 1,
             })}
           >
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                borderWidth: 1,
-                borderColor: colors.ink,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {on ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.ink }} /> : null}
-            </View>
-            <Text style={{ flex: 1, fontFamily: on ? fonts.serifItalic : fonts.serif, fontSize: 22, color: on ? colors.ink : colors.inkSoft }}>
-              {o.label}
-            </Text>
+            <Text style={{ fontFamily: fonts.mono, fontSize: 13, color: on ? colors.paper : colors.ink }}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -312,5 +338,22 @@ export function ChoiceList({
 }
 
 const styles = StyleSheet.create({
-  tick: { fontFamily: fonts.mono, fontSize: 11, color: colors.muted },
+  row: { paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  label: { fontFamily: fonts.monoMedium, fontSize: 12, letterSpacing: 0.6, color: colors.ink },
+  tag: { fontFamily: fonts.mono, fontSize: 10, color: colors.muted },
+  where: { fontFamily: fonts.mono, fontSize: 11, lineHeight: 15, color: colors.muted },
+  field: {
+    width: 84,
+    minHeight: 44,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.ink,
+    fontFamily: fonts.serif,
+    fontSize: 28,
+    color: colors.ink,
+    textAlign: 'right',
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+  },
+  unit: { fontFamily: fonts.serifItalic, fontSize: 18, color: colors.ink, minWidth: 20 },
+  unitSmall: { fontFamily: fonts.mono, fontSize: 10, color: colors.muted },
 });

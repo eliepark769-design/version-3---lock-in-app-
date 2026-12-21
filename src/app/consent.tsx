@@ -17,7 +17,7 @@ export default function Consent() {
       <ScrollView contentContainerStyle={{ padding: space.xl, paddingBottom: space.xxxl, gap: space.xl }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <TerminalButton variant="ghost" label="back" onPress={() => router.back()} />
-          <Label style={{ alignSelf: 'center' }}>step 1 of 2</Label>
+          <Label style={{ alignSelf: 'center' }}>step 1 of 3</Label>
         </View>
 
         <Text style={{ fontFamily: fonts.serifItalic, fontSize: 40, lineHeight: 44, color: colors.ink }} accessibilityRole="header">
@@ -29,7 +29,8 @@ export default function Consent() {
             {[
               'Your answers are anonymous. We never ask for your name, email or anything that identifies you.',
               'Anonymous answers may be used for informal academic research on student focus and discipline.',
-              'In this prototype, nothing leaves your phone. Past scans are saved only on this device.',
+              'Body stats, GPA and IQ are optional. Skip anything you don’t want to share.',
+              'In this prototype, nothing leaves your device. Past scans are saved only on this device.',
               'You can stop at any time.',
             ].map((t) => (
               <Text key={t} style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 20, color: colors.inkSoft }}>
@@ -108,7 +109,7 @@ export default function Consent() {
           label="Continue →"
           disabled={!consented}
           accessibilityHint={consented ? undefined : 'Agree to the subject agreement first'}
-          onPress={() => router.push('/quiz')}
+          onPress={() => router.push('/arenas')}
         />
       </ScrollView>
     </Screen>

@@ -2,9 +2,9 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { FULLY_LOCKED_SPREAD, LOCK_TYPES, TIERS, TYPE_ORDER } from '../../config/quiz';
+import { FOCUS_WEIGHT, FULLY_LOCKED_SPREAD, LOCK_TYPES, TIERS, TYPE_ORDER } from '../../config/quiz';
 import { DataRow, Label, Panel, Screen, TerminalButton } from '../components/ui';
-import { BONUS_QUESTIONS, SCORED_QUESTIONS, scoringSummary } from '../lib/scoring';
+import { BONUS_STATS, SCORED_STATS, scoringSummary } from '../lib/scoring';
 import { colors, fonts, space } from '../theme';
 
 export default function How() {
@@ -18,14 +18,15 @@ export default function How() {
           How we score
         </Text>
         <Text style={styles.body}>
-          {`Every answer becomes 0–10 points. Each of the four lock types averages its questions into a 0–100 sub-score. Your Lock-In Score is the weighted average of the four. If all four are within ${FULLY_LOCKED_SPREAD} points of each other you are Fully Locked; otherwise your lock type is your strongest area.`}
+          {`You log real numbers, not opinions. Each stat becomes 0–10 points using the bands below. Each arena averages the stats you gave into a 0–100 sub-score; optional stats you skip are left out, not counted as zero. Your Lock-In Score is the weighted average of the four arenas, and the arenas you pick count ${FOCUS_WEIGHT}×. Lifts are scored against your bodyweight (×BW), with separate standards for men and women; if you skip sex we average the two. If all four arenas are within ${FULLY_LOCKED_SPREAD} points of each other you are Fully Locked; otherwise your lock type is your strongest arena.`}
         </Text>
 
-        <Panel title="WEIGHTS">
+        <Panel title="BASE WEIGHTS">
           <View style={{ gap: 6 }}>
             {TYPE_ORDER.map((t) => (
               <DataRow key={t} label={LOCK_TYPES[t].label.toUpperCase()} value={`${Math.round((LOCK_TYPES[t].weight / totalWeight) * 100)}%`} />
             ))}
+            <Text style={styles.small}>{`Your picked arenas count ${FOCUS_WEIGHT}× on top of these.`}</Text>
           </View>
         </Panel>
 
@@ -40,9 +41,9 @@ export default function How() {
         {TYPE_ORDER.map((t) => (
           <View key={t} style={{ gap: space.md }}>
             <Label>{LOCK_TYPES[t].label.toUpperCase()}</Label>
-            {SCORED_QUESTIONS.filter((q) => q.type === t).map((q) => (
+            {SCORED_STATS.filter((q) => q.type === t).map((q) => (
               <View key={q.id} style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: space.sm }}>
-                <Text style={{ fontFamily: fonts.serif, fontSize: 19, lineHeight: 23, color: colors.ink }}>{q.prompt}</Text>
+                <Text style={{ fontFamily: fonts.serif, fontSize: 19, lineHeight: 23, color: colors.ink }}>{q.label}</Text>
                 <Text style={[styles.small, { marginTop: 4 }]}>{scoringSummary(q)}</Text>
               </View>
             ))}
@@ -52,14 +53,14 @@ export default function How() {
         <View style={{ gap: space.sm }}>
           <Label>BIGBACK (BONUS)</Label>
           <Text style={styles.body}>
-            {`${BONUS_QUESTIONS.length} optional food questions make a separate bigback level (1–10). It is just for fun and never changes your Lock-In Score. We never ask about weight, calories or body size.`}
+            {`${BONUS_STATS.length} optional food stats make a separate bigback level (1–10). It is just for fun and never changes your Lock-In Score.`}
           </Text>
         </View>
 
         <View style={{ gap: space.sm }}>
           <Label>RESEARCH</Label>
           <Text style={styles.body}>
-            Answers are anonymous and may be used for informal academic research on student focus and discipline. We never ask for names, emails or anything identifying. This is a self-report quiz, not a medical or psychological assessment.
+            Answers are anonymous and may be used for informal academic research on student focus and discipline. We never ask for names, emails or anything identifying. Stats are self-reported and optional where marked. This is not a medical or psychological assessment.
           </Text>
         </View>
       </ScrollView>

@@ -134,6 +134,24 @@ export default function Results() {
           </View>
         </View>
 
+        {/* the raw stats behind the score */}
+        {result.stats ? (
+          <Panel title="STAT SHEET">
+            <View style={{ gap: space.lg }}>
+              {TYPE_ORDER.map((t) =>
+                result.stats?.[t]?.length ? (
+                  <View key={t} style={{ gap: 4 }}>
+                    <Label>{`${LOCK_TYPES[t].label.toUpperCase()}${result.focus?.includes(t) ? ' · YOUR ARENA' : ''}`}</Label>
+                    {result.stats[t]!.map(([label, value]) => (
+                      <DataRow key={label} label={label} value={value} />
+                    ))}
+                  </View>
+                ) : null,
+              )}
+            </View>
+          </Panel>
+        ) : null}
+
         {/* strengths */}
         <Panel title="STRENGTHS">
           <View style={{ gap: space.lg }}>

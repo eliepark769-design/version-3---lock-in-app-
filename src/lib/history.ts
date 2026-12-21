@@ -2,7 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Result } from './scoring';
 
-const KEY = 'lim.history.v1';
+const KEY = 'lim.history.v2';
 const MAX = 50;
 
 export async function loadHistory(): Promise<Result[]> {

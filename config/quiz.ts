@@ -1,18 +1,22 @@
 /**
- * LOCK-IN METER — quiz configuration
- * ==================================
- * Everything about the quiz lives in this one file: the four lock types and
- * their weights, every question and how each answer turns into points, the
- * tiers, the bigback bonus round, tips, and the consent-screen demographics.
+ * LOCK-IN METER — onboarding stats configuration
+ * ==============================================
+ * Everything about scoring lives in this one file: the four lock types
+ * (arenas), every stat we ask for and how each number turns into points, the
+ * tiers, the bigback bonus, tips, and the consent-screen demographics.
  *
- * Change things here; the screens and the scoring code read from it and need
- * no edits.
+ * Change things here; the screens and the scoring code read from it.
  *
  * HOW SCORING WORKS
- * - Every scored answer becomes 0–10 points.
- * - A type's sub-score (0–100) = average points of its questions × 10.
- * - The LOCK-IN SCORE (0–100) = weighted average of the four sub-scores.
- * - Bigback questions never touch the Lock-In Score; they make a separate
+ * - Onboarding asks for real numbers (screen time, lifts, GPA, sleep…), not
+ *   opinions. Each scored stat becomes 0–10 points using its bands.
+ * - Optional stats you skip are left out, not counted as zero.
+ * - A type's sub-score (0–100) = average points of the stats you gave × 10.
+ * - The arenas you pick at the start count double in the LOCK-IN SCORE
+ *   (FOCUS_WEIGHT). Pick none and all four count the same.
+ * - Lifts are scored relative to bodyweight, with separate standards for men
+ *   and women; if sex is skipped we average the two.
+ * - Bigback stats never touch the Lock-In Score; they make a separate
  *   "BIGBACK LEVEL" (1–10) just for fun.
  */
 
@@ -20,104 +24,230 @@
 // Types (you shouldn't need to edit these)
 // ---------------------------------------------------------------------------
 
-export type TypeId = 'physical' | 'health' | 'academic' | 'spiritual';
+export type TypeId = 'physical' | 'academic' | 'screen' | 'spiritual';
+export type Units = 'imperial' | 'metric';
 
-/** A numeric answer gets the points of the first band whose `upTo` it does not exceed. */
+/** A number gets the points of the first band whose `upTo` it does not exceed. */
 export type Band = { upTo: number; points: number };
 
 export type ChoiceOption = { label: string; short: string; points: number };
 
-export type QuestionInput =
-  | { kind: 'slider'; min: number; max: number; step: number; default: number; unit: string; maxLabel?: string }
+export type StatInput =
+  /** Typed number. `metricUnit` is shown instead of `unit` in metric mode. `time` accepts 7:30 style entries (stored as minutes). */
+  | { kind: 'number'; unit: string; metricUnit?: string; min: number; max: number; decimals?: boolean; time?: boolean; placeholder?: string }
+  /** − value + for small whole numbers. */
   | { kind: 'stepper'; min: number; max: number; step: number; default: number; unit: string; maxLabel?: string }
-  | { kind: 'scale'; lowLabel: string; highLabel: string; default: number }
-  | { kind: 'choice'; options: ChoiceOption[] };
+  | { kind: 'choice'; options: ChoiceOption[] }
+  /** ft + in (imperial, stored as total inches) or cm (metric). */
+  | { kind: 'height' };
 
-export type Question = {
+export type Stat = {
   id: string;
-  /** Which lock type it counts toward, or 'bigback' for the unscored bonus round. */
+  /** Which lock type it belongs to, or 'bigback' for the unscored bonus. */
   type: TypeId | 'bigback';
-  prompt: string;
-  /** Small helper line under the question (optional). */
-  hint?: string;
-  /** Short label for the live "subject file" panel. */
+  /** Row label on the stat sheet. */
+  label: string;
+  /** Short label for the subject file, data stream and report. */
   fileLabel: string;
-  input: QuestionInput;
-  /** Points for slider/stepper answers. Scale answers use SCALE_POINTS; choices carry their own points. */
+  /** Where to find the number, e.g. which settings screen. */
+  where?: string;
+  /** Required stats must be filled to continue. Everything else can be skipped. */
+  required?: boolean;
+  /** false = recorded on your file but never scored (height, weight, sex). */
+  scored?: boolean;
+  input: StatInput;
+  /** Points bands. */
   bands?: Band[];
+  /** Bands for women when they differ (lifts, run times). */
+  femaleBands?: Band[];
+  /** Score value ÷ bodyweight instead of the raw value (lifts). */
+  perBodyweight?: boolean;
 };
 
 // ---------------------------------------------------------------------------
-// Lock types and weights
+// Lock types (arenas) and weights
 // ---------------------------------------------------------------------------
 
 export const LOCK_TYPES: Record<
   TypeId,
-  { label: string; lockType: string; weight: number; strengthLine: string; tips: string[] }
+  { label: string; sheet: string; blurb: string; lockType: string; weight: number; strengthLine: string; tips: string[] }
 > = {
   physical: {
     label: 'Physical',
+    sheet: 'Body stats',
+    blurb: 'Lifts, cardio, steps and sleep.',
     lockType: 'PHYSICALLY LOCKED',
     weight: 1,
-    strengthLine: 'You move, you train, you show up for your body.',
+    strengthLine: 'You train, you recover, and the numbers show it.',
     tips: [
-      'A 20-minute walk counts. Put it in your calendar like a class.',
-      'Pick one movement you actually enjoy and do it twice this week.',
-    ],
-  },
-  health: {
-    label: 'Health',
-    lockType: 'HEALTH LOCKED',
-    weight: 1,
-    strengthLine: 'Sleep, water and real food: your foundation is solid.',
-    tips: [
-      'Pick one fixed wake-up time, even on weekends. Bedtime follows.',
-      'Keep a water bottle on your desk and refill it at every break.',
+      'Add one lifting or cardio day this week and write the numbers down.',
+      'Get to 7,000 steps: a 20-minute walk after one meal does most of it.',
     ],
   },
   academic: {
     label: 'Academic / Career',
+    sheet: 'Academic stats',
+    blurb: 'GPA, deep work hours, deadlines and career moves.',
     lockType: 'ACADEMICALLY LOCKED',
     weight: 1,
-    strengthLine: 'You protect your focus and you finish what you start.',
+    strengthLine: 'You put in the hours and you hit your deadlines.',
     tips: [
       'Do one 45-minute session a day with your phone in another room.',
-      'Start any task for just 5 minutes. Starting is the hard part.',
+      'Send one application or message one person in your field this week.',
+    ],
+  },
+  screen: {
+    label: 'Screen / Social',
+    sheet: 'Screen stats',
+    blurb: 'Screen time, pickups and social media hours.',
+    lockType: 'OFFLINE LOCKED',
+    weight: 1,
+    strengthLine: 'Your phone works for you, not the other way round.',
+    tips: [
+      'Set a 30-minute daily limit on your most-used social app.',
+      'Charge your phone outside your bedroom so the first hour is yours.',
     ],
   },
   spiritual: {
     label: 'Spiritual / Mind',
+    sheet: 'Mind stats',
+    blurb: 'Meditation or prayer, reading, reflection and real-life time.',
     lockType: 'SPIRITUALLY LOCKED',
     weight: 1,
-    strengthLine: 'You know what matters to you, and you make room for it.',
+    strengthLine: 'You make room for what matters, offline.',
     tips: [
-      'Try 5 phone-free minutes a day: a walk, prayer, journaling or just quiet.',
-      'Set a 30-minute daily limit on your most-used social app.',
+      'Try 5 quiet minutes a day: prayer, meditation, journaling or a walk.',
+      'Read 10 pages before bed instead of scrolling.',
     ],
   },
 };
 
-export const TYPE_ORDER: TypeId[] = ['physical', 'health', 'academic', 'spiritual'];
+export const TYPE_ORDER: TypeId[] = ['physical', 'academic', 'screen', 'spiritual'];
+
+/** Weight multiplier for the arenas a user picks during onboarding. */
+export const FOCUS_WEIGHT = 2;
 
 /** If all four sub-scores are within this many points, the lock type is "FULLY LOCKED". */
 export const FULLY_LOCKED_SPREAD = 10;
 export const FULLY_LOCKED_LABEL = 'FULLY LOCKED';
 
-/** Points for 1–5 scale answers (index 0 = answer 1). */
-export const SCALE_POINTS = [0, 3, 5, 8, 10];
+/** Sex option index → which strength standards to use. */
+export const SEX_OPTIONS: ChoiceOption[] = [
+  { label: 'Male', short: 'male', points: 0 },
+  { label: 'Female', short: 'female', points: 0 },
+  { label: 'Skip', short: 'skipped', points: 0 },
+];
+
+const SCREEN_WHERE = 'iPhone: Settings → Screen Time → See All Activity. Android: Settings → Digital Wellbeing. Use the daily average.';
 
 // ---------------------------------------------------------------------------
-// Questions
+// Stats
 // ---------------------------------------------------------------------------
 
-export const QUESTIONS: Question[] = [
+export const STATS: Stat[] = [
   // ---------------- PHYSICAL ----------------
   {
-    id: 'exercise_days',
+    id: 'sex',
     type: 'physical',
-    prompt: 'How many days a week do you exercise?',
-    fileLabel: 'EXERCISE',
-    input: { kind: 'stepper', min: 0, max: 7, step: 1, default: 2, unit: 'd/wk' },
+    label: 'Sex',
+    fileLabel: 'SEX',
+    where: 'Only used to pick strength and run standards.',
+    scored: false,
+    input: { kind: 'choice', options: SEX_OPTIONS },
+  },
+  { id: 'height', type: 'physical', label: 'Height', fileLabel: 'HEIGHT', scored: false, input: { kind: 'height' } },
+  {
+    id: 'weight',
+    type: 'physical',
+    label: 'Bodyweight',
+    fileLabel: 'WEIGHT',
+    where: 'Never scored. Used to score your lifts.',
+    scored: false,
+    input: { kind: 'number', unit: 'lb', metricUnit: 'kg', min: 60, max: 600, decimals: true },
+  },
+  {
+    id: 'bench',
+    type: 'physical',
+    label: 'Bench press max',
+    fileLabel: 'BENCH',
+    where: 'Best single rep. Skip if you don’t lift.',
+    perBodyweight: true,
+    input: { kind: 'number', unit: 'lb', metricUnit: 'kg', min: 0, max: 1000, decimals: true },
+    bands: [
+      { upTo: 0.5, points: 1 },
+      { upTo: 0.75, points: 3 },
+      { upTo: 1, points: 5 },
+      { upTo: 1.25, points: 7 },
+      { upTo: 1.5, points: 9 },
+      { upTo: 99, points: 10 },
+    ],
+    femaleBands: [
+      { upTo: 0.3, points: 1 },
+      { upTo: 0.5, points: 3 },
+      { upTo: 0.65, points: 5 },
+      { upTo: 0.8, points: 7 },
+      { upTo: 1, points: 9 },
+      { upTo: 99, points: 10 },
+    ],
+  },
+  {
+    id: 'squat',
+    type: 'physical',
+    label: 'Squat max',
+    fileLabel: 'SQUAT',
+    where: 'Best single rep. Skip if you don’t lift.',
+    perBodyweight: true,
+    input: { kind: 'number', unit: 'lb', metricUnit: 'kg', min: 0, max: 1500, decimals: true },
+    bands: [
+      { upTo: 0.75, points: 1 },
+      { upTo: 1, points: 3 },
+      { upTo: 1.25, points: 5 },
+      { upTo: 1.5, points: 7 },
+      { upTo: 2, points: 9 },
+      { upTo: 99, points: 10 },
+    ],
+    femaleBands: [
+      { upTo: 0.5, points: 1 },
+      { upTo: 0.75, points: 3 },
+      { upTo: 1, points: 5 },
+      { upTo: 1.25, points: 7 },
+      { upTo: 1.5, points: 9 },
+      { upTo: 99, points: 10 },
+    ],
+  },
+  {
+    id: 'mile',
+    type: 'physical',
+    label: '1-mile run time',
+    fileLabel: 'MILE',
+    where: 'Type minutes:seconds, like 8:30. 1 mile = 1.6 km.',
+    input: { kind: 'number', unit: 'min', min: 3, max: 30, time: true, placeholder: '8:30' },
+    bands: [
+      { upTo: 6, points: 10 },
+      { upTo: 7, points: 9 },
+      { upTo: 8, points: 7 },
+      { upTo: 9, points: 5 },
+      { upTo: 10.5, points: 4 },
+      { upTo: 12, points: 2 },
+      { upTo: 99, points: 1 },
+    ],
+    femaleBands: [
+      { upTo: 7, points: 10 },
+      { upTo: 8, points: 9 },
+      { upTo: 9, points: 7 },
+      { upTo: 10, points: 5 },
+      { upTo: 11.5, points: 4 },
+      { upTo: 13, points: 2 },
+      { upTo: 99, points: 1 },
+    ],
+  },
+  {
+    id: 'workout_days',
+    type: 'physical',
+    label: 'Workouts per week',
+    fileLabel: 'WORKOUTS',
+    required: true,
+    input: { kind: 'stepper', min: 0, max: 7, step: 1, default: 2, unit: '/wk' },
     bands: [
       { upTo: 0, points: 0 },
       { upTo: 1, points: 3 },
@@ -128,134 +258,82 @@ export const QUESTIONS: Question[] = [
     ],
   },
   {
-    id: 'intensity',
+    id: 'steps',
     type: 'physical',
-    prompt: 'How hard do your workouts usually go?',
-    fileLabel: 'INTENSITY',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Mostly sitting, honestly', short: 'sitting', points: 0 },
-        { label: 'Light: walks, stretching', short: 'light', points: 4 },
-        { label: 'Moderate: heart rate up', short: 'moderate', points: 7 },
-        { label: 'Hard: I leave drenched', short: 'hard', points: 10 },
-      ],
-    },
-  },
-  {
-    id: 'active_minutes',
-    type: 'physical',
-    prompt: 'How many minutes are you actually moving on a normal day?',
-    hint: 'Walking to class counts.',
-    fileLabel: 'ACTIVE',
-    input: { kind: 'slider', min: 0, max: 120, step: 10, default: 30, unit: 'min', maxLabel: '120+' },
+    label: 'Daily steps',
+    fileLabel: 'STEPS',
+    where: 'iPhone: Health → Steps. Android: Google Fit. Use the weekly average.',
+    required: true,
+    input: { kind: 'number', unit: 'steps', min: 0, max: 60000, placeholder: '6500' },
     bands: [
-      { upTo: 0, points: 0 },
-      { upTo: 10, points: 2 },
-      { upTo: 20, points: 4 },
-      { upTo: 30, points: 6 },
-      { upTo: 50, points: 8 },
-      { upTo: 999, points: 10 },
+      { upTo: 2000, points: 1 },
+      { upTo: 4000, points: 3 },
+      { upTo: 6000, points: 5 },
+      { upTo: 8000, points: 7 },
+      { upTo: 10000, points: 9 },
+      { upTo: 999999, points: 10 },
     ],
   },
   {
-    id: 'enjoy_movement',
+    id: 'sleep',
     type: 'physical',
-    prompt: 'Do you have a sport or kind of movement you actually enjoy?',
-    fileLabel: 'FAV MOVEMENT',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Yes, and I do it regularly', short: 'regular', points: 10 },
-        { label: 'Yes, but only sometimes', short: 'sometimes', points: 5 },
-        { label: 'Not really', short: 'none', points: 0 },
-      ],
-    },
-  },
-  {
-    id: 'progress',
-    type: 'physical',
-    prompt: 'Are you getting stronger, faster or better at something physical?',
-    fileLabel: 'PROGRESS',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Yes, and I track it', short: 'tracked', points: 10 },
-        { label: 'Kind of', short: 'kind of', points: 5 },
-        { label: 'No', short: 'no', points: 0 },
-      ],
-    },
-  },
-
-  // ---------------- HEALTH ----------------
-  {
-    id: 'sleep_hours',
-    type: 'health',
-    prompt: 'How long do you sleep, most nights?',
+    label: 'Sleep per night',
     fileLabel: 'SLEEP',
-    input: { kind: 'slider', min: 3, max: 12, step: 0.5, default: 7, unit: 'h' },
+    where: 'Your average. A watch or Health → Sleep has it.',
+    required: true,
+    input: { kind: 'number', unit: 'h', min: 0, max: 16, decimals: true, placeholder: '7' },
     bands: [
       { upTo: 4.5, points: 0 },
       { upTo: 5.5, points: 3 },
       { upTo: 6.5, points: 6 },
-      { upTo: 7, points: 9 },
+      { upTo: 6.9, points: 8 },
       { upTo: 9, points: 10 },
       { upTo: 10, points: 7 },
-      { upTo: 12, points: 4 },
+      { upTo: 99, points: 4 },
     ],
-  },
-  {
-    id: 'bedtime',
-    type: 'health',
-    prompt: 'Do you go to bed around the same time each night?',
-    fileLabel: 'BEDTIME',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Yes, within about 30 minutes', short: 'consistent', points: 10 },
-        { label: 'Mostly', short: 'mostly', points: 6 },
-        { label: 'No, it’s chaos', short: 'chaos', points: 0 },
-      ],
-    },
-  },
-  {
-    id: 'water',
-    type: 'health',
-    prompt: 'How much water do you drink a day?',
-    fileLabel: 'WATER',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'I run on coffee', short: 'coffee', points: 0 },
-        { label: 'Under 1 litre', short: '<1 L', points: 2 },
-        { label: '1–2 litres', short: '1–2 L', points: 6 },
-        { label: 'More than 2 litres', short: '2 L+', points: 10 },
-      ],
-    },
-  },
-  {
-    id: 'diet',
-    type: 'health',
-    prompt: 'How balanced is what you eat?',
-    hint: 'Real meals, some fruit and veg. Not about how much.',
-    fileLabel: 'DIET',
-    input: { kind: 'scale', lowLabel: 'vending machine', highLabel: 'balanced', default: 3 },
-  },
-  {
-    id: 'energy',
-    type: 'health',
-    prompt: 'How is your energy during the day?',
-    fileLabel: 'ENERGY',
-    input: { kind: 'scale', lowLabel: 'running on fumes', highLabel: 'steady all day', default: 3 },
   },
 
   // ---------------- ACADEMIC / CAREER ----------------
   {
-    id: 'focus_hours',
+    id: 'gpa',
     type: 'academic',
-    prompt: 'How many hours of real, focused work do you get in a day?',
-    fileLabel: 'FOCUS',
-    input: { kind: 'slider', min: 0, max: 10, step: 0.5, default: 2, unit: 'h', maxLabel: '10+' },
+    label: 'GPA',
+    fileLabel: 'GPA',
+    where: 'On a 4.0 scale. Skip if you’ve graduated.',
+    input: { kind: 'number', unit: '/ 4.0', min: 0, max: 5, decimals: true, placeholder: '3.4' },
+    bands: [
+      { upTo: 2, points: 2 },
+      { upTo: 2.5, points: 4 },
+      { upTo: 3, points: 6 },
+      { upTo: 3.3, points: 7 },
+      { upTo: 3.6, points: 8 },
+      { upTo: 3.8, points: 9 },
+      { upTo: 99, points: 10 },
+    ],
+  },
+  {
+    id: 'iq',
+    type: 'academic',
+    label: 'IQ',
+    fileLabel: 'IQ',
+    where: 'Only if you’ve taken a real test. Skip otherwise.',
+    input: { kind: 'number', unit: '', min: 50, max: 200, placeholder: '115' },
+    bands: [
+      { upTo: 89, points: 3 },
+      { upTo: 109, points: 5 },
+      { upTo: 119, points: 7 },
+      { upTo: 129, points: 9 },
+      { upTo: 999, points: 10 },
+    ],
+  },
+  {
+    id: 'deep_work',
+    type: 'academic',
+    label: 'Deep work per day',
+    fileLabel: 'DEEP WORK',
+    where: 'Hours of focused study or work, phone away.',
+    required: true,
+    input: { kind: 'number', unit: 'h', min: 0, max: 16, decimals: true, placeholder: '2.5' },
     bands: [
       { upTo: 0, points: 0 },
       { upTo: 0.5, points: 1 },
@@ -267,81 +345,64 @@ export const QUESTIONS: Question[] = [
     ],
   },
   {
-    id: 'deep_sessions',
+    id: 'late',
     type: 'academic',
-    prompt: 'How many deep work sessions do you do a week?',
-    hint: '45+ minutes, no phone.',
-    fileLabel: 'DEEP WORK',
-    input: { kind: 'stepper', min: 0, max: 20, step: 1, default: 3, unit: '/wk', maxLabel: '20+' },
+    label: 'Late or missed deadlines',
+    fileLabel: 'LATE',
+    where: 'In the last 30 days. Classes and work.',
+    required: true,
+    input: { kind: 'stepper', min: 0, max: 10, step: 1, default: 0, unit: '/30d', maxLabel: '10+' },
     bands: [
-      { upTo: 0, points: 0 },
-      { upTo: 2, points: 3 },
-      { upTo: 4, points: 5 },
-      { upTo: 7, points: 7 },
-      { upTo: 11, points: 9 },
-      { upTo: 99, points: 10 },
+      { upTo: 0, points: 10 },
+      { upTo: 1, points: 7 },
+      { upTo: 2, points: 5 },
+      { upTo: 4, points: 3 },
+      { upTo: 99, points: 0 },
     ],
   },
   {
-    id: 'procrastination',
+    id: 'career',
     type: 'academic',
-    prompt: 'How much do you procrastinate?',
-    hint: '1 = never, 10 = it’s my personality.',
-    fileLabel: 'PROCRASTINATION',
-    input: { kind: 'slider', min: 1, max: 10, step: 1, default: 5, unit: '/10' },
-    // 1 → 10 points … 10 → 0 points
+    label: 'Career moves',
+    fileLabel: 'CAREER MOVES',
+    where: 'Last 90 days: applications, coffee chats, projects shipped, certificates.',
+    input: { kind: 'number', unit: '/90d', min: 0, max: 500, placeholder: '4' },
     bands: [
-      { upTo: 1, points: 10 },
-      { upTo: 2, points: 9 },
-      { upTo: 3, points: 8 },
-      { upTo: 4, points: 7 },
+      { upTo: 0, points: 1 },
+      { upTo: 2, points: 4 },
       { upTo: 5, points: 6 },
-      { upTo: 6, points: 4 },
-      { upTo: 7, points: 3 },
-      { upTo: 8, points: 2 },
-      { upTo: 9, points: 1 },
-      { upTo: 10, points: 0 },
+      { upTo: 10, points: 8 },
+      { upTo: 99999, points: 10 },
     ],
-  },
-  {
-    id: 'deadlines',
-    type: 'academic',
-    prompt: 'How often do you meet your deadlines?',
-    fileLabel: 'DEADLINES',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Always', short: 'always', points: 10 },
-        { label: 'Usually', short: 'usually', points: 7 },
-        { label: 'Sometimes', short: 'sometimes', points: 4 },
-        { label: 'Rarely', short: 'rarely', points: 1 },
-        { label: 'What deadline?', short: 'what deadline', points: 0 },
-      ],
-    },
-  },
-  {
-    id: 'phone_setup',
-    type: 'academic',
-    prompt: 'Where is your phone while you study?',
-    fileLabel: 'PHONE SETUP',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Another room, notifications off', short: 'another room', points: 10 },
-        { label: 'Silent, face down', short: 'face down', points: 6 },
-        { label: 'On the desk, notifications on', short: 'on desk', points: 2 },
-        { label: 'In my hand', short: 'in hand', points: 0 },
-      ],
-    },
   },
 
-  // ---------------- SPIRITUAL / MIND ----------------
+  // ---------------- SCREEN / SOCIAL ----------------
   {
-    id: 'social_hours',
-    type: 'spiritual',
-    prompt: 'How much time do you spend on social media a day?',
+    id: 'screen_time',
+    type: 'screen',
+    label: 'Daily screen time',
+    fileLabel: 'SCREEN TIME',
+    where: SCREEN_WHERE,
+    required: true,
+    input: { kind: 'number', unit: 'h', min: 0, max: 24, decimals: true, placeholder: '4.5' },
+    bands: [
+      { upTo: 2, points: 10 },
+      { upTo: 3, points: 8 },
+      { upTo: 4, points: 6 },
+      { upTo: 5, points: 4 },
+      { upTo: 6, points: 3 },
+      { upTo: 8, points: 1 },
+      { upTo: 99, points: 0 },
+    ],
+  },
+  {
+    id: 'social',
+    type: 'screen',
+    label: 'Social media per day',
     fileLabel: 'SOCIAL',
-    input: { kind: 'slider', min: 0, max: 8, step: 0.5, default: 2, unit: 'h', maxLabel: '8+' },
+    where: 'Same screen: add up TikTok, Instagram, X, Snapchat, YouTube…',
+    required: true,
+    input: { kind: 'number', unit: 'h', min: 0, max: 24, decimals: true, placeholder: '2' },
     bands: [
       { upTo: 0.5, points: 10 },
       { upTo: 1, points: 8 },
@@ -352,12 +413,79 @@ export const QUESTIONS: Question[] = [
     ],
   },
   {
-    id: 'reflection',
+    id: 'pickups',
+    type: 'screen',
+    label: 'Phone pickups per day',
+    fileLabel: 'PICKUPS',
+    where: 'Screen Time → Pickups, or Digital Wellbeing → Unlocks.',
+    required: true,
+    input: { kind: 'number', unit: '/day', min: 0, max: 1000, placeholder: '90' },
+    bands: [
+      { upTo: 30, points: 10 },
+      { upTo: 50, points: 8 },
+      { upTo: 80, points: 6 },
+      { upTo: 110, points: 4 },
+      { upTo: 150, points: 2 },
+      { upTo: 99999, points: 0 },
+    ],
+  },
+  {
+    id: 'notifications',
+    type: 'screen',
+    label: 'Notifications per day',
+    fileLabel: 'NOTIFS',
+    where: 'Screen Time → Notifications.',
+    input: { kind: 'number', unit: '/day', min: 0, max: 2000, placeholder: '120' },
+    bands: [
+      { upTo: 30, points: 10 },
+      { upTo: 75, points: 7 },
+      { upTo: 150, points: 4 },
+      { upTo: 250, points: 2 },
+      { upTo: 99999, points: 0 },
+    ],
+  },
+  {
+    id: 'first_check',
+    type: 'screen',
+    label: 'Minutes awake before first check',
+    fileLabel: 'FIRST CHECK',
+    where: 'How long after waking until you look at your phone.',
+    input: { kind: 'number', unit: 'min', min: 0, max: 600, placeholder: '5' },
+    bands: [
+      { upTo: 1, points: 0 },
+      { upTo: 5, points: 2 },
+      { upTo: 15, points: 4 },
+      { upTo: 30, points: 6 },
+      { upTo: 59, points: 8 },
+      { upTo: 9999, points: 10 },
+    ],
+  },
+
+  // ---------------- SPIRITUAL / MIND ----------------
+  {
+    id: 'stillness',
     type: 'spiritual',
-    prompt: 'How many days a week do you take time to reflect?',
-    hint: 'Prayer, meditation, journaling, a quiet walk: it all counts.',
+    label: 'Prayer or meditation per day',
+    fileLabel: 'STILLNESS',
+    where: 'Minutes, on an average day.',
+    required: true,
+    input: { kind: 'number', unit: 'min', min: 0, max: 600, placeholder: '10' },
+    bands: [
+      { upTo: 0, points: 0 },
+      { upTo: 5, points: 3 },
+      { upTo: 10, points: 5 },
+      { upTo: 20, points: 7 },
+      { upTo: 30, points: 9 },
+      { upTo: 9999, points: 10 },
+    ],
+  },
+  {
+    id: 'journal',
+    type: 'spiritual',
+    label: 'Journaling or reflection days',
     fileLabel: 'REFLECTION',
-    input: { kind: 'stepper', min: 0, max: 7, step: 1, default: 1, unit: 'd/wk' },
+    required: true,
+    input: { kind: 'stepper', min: 0, max: 7, step: 1, default: 0, unit: '/wk' },
     bands: [
       { upTo: 0, points: 0 },
       { upTo: 1, points: 3 },
@@ -368,42 +496,56 @@ export const QUESTIONS: Question[] = [
     ],
   },
   {
-    id: 'purpose',
+    id: 'books',
     type: 'spiritual',
-    prompt: 'How clear is your sense of purpose right now?',
-    fileLabel: 'PURPOSE',
-    input: { kind: 'scale', lowLabel: 'drifting', highLabel: 'crystal clear', default: 3 },
+    label: 'Books finished',
+    fileLabel: 'BOOKS',
+    where: 'In the last 3 months, not for class.',
+    input: { kind: 'stepper', min: 0, max: 20, step: 1, default: 0, unit: '/3mo', maxLabel: '20+' },
+    bands: [
+      { upTo: 0, points: 1 },
+      { upTo: 1, points: 4 },
+      { upTo: 2, points: 6 },
+      { upTo: 4, points: 8 },
+      { upTo: 99, points: 10 },
+    ],
   },
   {
-    id: 'peace',
+    id: 'irl',
     type: 'spiritual',
-    prompt: 'How often do you feel at peace?',
-    fileLabel: 'PEACE',
-    input: {
-      kind: 'choice',
-      options: [
-        { label: 'Most days', short: 'most days', points: 10 },
-        { label: 'Some days', short: 'some days', points: 6 },
-        { label: 'Rarely', short: 'rarely', points: 2 },
-        { label: 'Never', short: 'never', points: 0 },
-      ],
-    },
+    label: 'In-person time with people',
+    fileLabel: 'IRL TIME',
+    where: 'Hours a week with friends or family, phones down.',
+    required: true,
+    input: { kind: 'number', unit: 'h/wk', min: 0, max: 168, decimals: true, placeholder: '6' },
+    bands: [
+      { upTo: 0, points: 0 },
+      { upTo: 2, points: 3 },
+      { upTo: 5, points: 5 },
+      { upTo: 10, points: 8 },
+      { upTo: 999, points: 10 },
+    ],
   },
   {
-    id: 'values',
+    id: 'community',
     type: 'spiritual',
-    prompt: 'Do your days match what actually matters to you?',
-    fileLabel: 'VALUES',
-    input: { kind: 'scale', lowLabel: 'not at all', highLabel: 'completely', default: 3 },
+    label: 'Community gatherings',
+    fileLabel: 'COMMUNITY',
+    where: 'Per month: service, club, team, volunteering.',
+    input: { kind: 'stepper', min: 0, max: 30, step: 1, default: 0, unit: '/mo', maxLabel: '30+' },
+    bands: [
+      { upTo: 0, points: 2 },
+      { upTo: 1, points: 5 },
+      { upTo: 3, points: 7 },
+      { upTo: 99, points: 10 },
+    ],
   },
 
   // ---------------- BIGBACK (bonus, not scored) ----------------
-  // These never ask about weight, calories or body size, and never reward
-  // eating less. Bigback level is just for fun.
   {
     id: 'meals',
     type: 'bigback',
-    prompt: 'How many meals (snacks count) do you eat a day?',
+    label: 'Meals a day (snacks count)',
     fileLabel: 'MEALS',
     input: { kind: 'stepper', min: 1, max: 8, step: 1, default: 3, unit: '/day', maxLabel: '8+' },
     bands: [
@@ -417,7 +559,7 @@ export const QUESTIONS: Question[] = [
   {
     id: 'late_night',
     type: 'bigback',
-    prompt: 'Late-night food runs per week?',
+    label: 'Late-night food runs',
     fileLabel: 'LATE-NIGHT RUNS',
     input: { kind: 'stepper', min: 0, max: 7, step: 1, default: 1, unit: '/wk' },
     bands: [
@@ -431,14 +573,14 @@ export const QUESTIONS: Question[] = [
   {
     id: 'biggest_meal',
     type: 'bigback',
-    prompt: 'Your biggest meal this week was…',
+    label: 'Biggest meal this week',
     fileLabel: 'BIGGEST MEAL',
     input: {
       kind: 'choice',
       options: [
-        { label: 'A snack', short: 'snack', points: 2 },
-        { label: 'A plate', short: 'plate', points: 5 },
-        { label: 'A feast', short: 'feast', points: 8 },
+        { label: 'Snack', short: 'snack', points: 2 },
+        { label: 'Plate', short: 'plate', points: 5 },
+        { label: 'Feast', short: 'feast', points: 8 },
         { label: 'BIGBACK', short: 'BIGBACK', points: 10 },
       ],
     },
